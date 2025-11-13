@@ -1,0 +1,257 @@
+"""
+Batalha Naval - Jogo de console em Python
+
+Instruções rápidas:
+- Grade: A-H (linhas) x 1-8 (colunas)
+- Coordenadas: escreva a letra da linha seguida do número da coluna, por exemplo: A5, D1, H8
+- Objetivo: afundar todos os navios do oponente
+- Tamanhos dos navios (padrão): Porta-aviões (4), Encouracado (3), Submarino (3), Destroyer (2)
+
+Como jogar:
+1. Você pode escolher posicionar seus navios manualmente ou aleatoriamente.
+2. Em cada rodada você escolhe uma coordenada para atacar (ex: B4).
+3. O jogo informa se foi "ÁGUA", "ACERTOU" ou "ABATEU" (quando um navio for totalmente destruído).
+4. O computador faz ataques aleatórios no seu tabuleiro.
+5. O jogo termina quando todos os navios de um dos lados forem afundados.
+
+Divirta-se!
+"""
+
+import random
+import string
+
+BOARD_SIZE = 8
+ROWS = list(string.ascii_uppercase[:BOARD_SIZE])  # A, B, C, ...
+SHIP_SIZES = {
+    'Porta-aviões': 4,
+    'Encouraçado': 3,
+    'Submarino': 3,
+    'Destroyer': 2,
+}
+
+
+def create_board():
+    return [['~' for _ in range(BOARD_SIZE)] for _ in range(BOARD_SIZE)]
+
+
+def print_board(board, show_ships=False):
+    # Cabeçalho
+    header = '   ' + ' '.join(str(i+1) for i in range(BOARD_SIZE))
+    print(header)
+    for i, row in enumerate(board):
+        display_row = []
+        for cell in row:
+            if cell == 'S' and not show_ships:
+                display_row.append('~')
+            else:
+                display_row.append(cell)
+        print(f"{ROWS[i]}  " + ' '.join(display_row))
+
+
+def coord_to_index(coord):
+    coord = coord.strip().upper()
+    if len(coord) < 2 or len(coord) > 3:
+        return None
+    row_char = coord[0]
+    col_str = coord[1:]
+    if row_char not in ROWS:
+        return None
+    if not col_str.isdigit():
+        return None
+    col = int(col_str) - 1
+    row = ROWS.index(row_char)
+    if 0 <= row < BOARD_SIZE and 0 <= col < BOARD_SIZE:
+        return row, col
+    return None
+
+
+def valid_placement(board, row, col, size, orientation):
+    dr, dc = (0, 1) if orientation == 'H' else (1, 0)
+    for i in range(size):
+        r = row + dr * i
+        c = col + dc * i
+        if not (0 <= r < BOARD_SIZE and 0 <= c < BOARD_SIZE):
+            return False
+        if board[r][c] != '~':
+            return False
+    return True
+
+
+def place_ship(board, size, orientation, row, col, marker='S'):
+    dr, dc = (0, 1) if orientation == 'H' else (1, 0)
+    coords = []
+    for i in range(size):
+        r = row + dr * i
+        c = col + dc * i
+        board[r][c] = marker
+        coords.append((r, c))
+    return coords
+
+
+def random_place_all_ships(board):
+    ships = {}
+    for name, size in SHIP_SIZES.items():
+        placed = False
+        while not placed:
+            orientation = random.choice(['H', 'V'])
+            row = random.randint(0, BOARD_SIZE-1)
+            col = random.randint(0, BOARD_SIZE-1)
+            if valid_placement(board, row, col, size, orientation):
+                coords = place_ship(board, size, orientation, row, col, marker='S')
+                ships[name] = {'size': size, 'coords': set(coords), 'hits': set()}
+                placed = True
+    return ships
+
+
+def manual_place_player_ships(board):
+    ships = {}
+    print('\nColoque seus navios no tabuleiro.')
+    print('Formato de entrada: A5 (linha+coluna). Escolha orientação H (horizontal) ou V (vertical).')
+    print_board(board, show_ships=True)
+
+    for name, size in SHIP_SIZES.items():
+        while True:
+            try:
+                pos = input(f"Posição inicial para {name} (tamanho {size}), ex A1: ").strip().upper()
+                idx = coord_to_index(pos)
+                if not idx:
+                    print('Coordenada inválida. Tente novamente.')
+                    continue
+                orientation = input('Orientação H (horizontal) ou V (vertical): ').strip().upper()
+                if orientation not in ('H', 'V'):
+                    print('Orientação inválida. Use H ou V.')
+                    continue
+                row, col = idx
+                if not valid_placement(board, row, col, size, orientation):
+                    print('Posição inválida (sai do tabuleiro ou sobrepõe outro navio). Tente novamente.')
+                    continue
+                coords = place_ship(board, size, orientation, row, col, marker='S')
+                ships[name] = {'size': size, 'coords': set(coords), 'hits': set()}
+                print_board(board, show_ships=True)
+                break
+            except KeyboardInterrupt:
+                print('\nOperação cancelada pelo usuário.')
+                raise
+    return ships
+
+
+def take_shot(board, ships, row, col):
+    if board[row][col] in ('X', 'O'):
+        return 'repeat'
+    # Se for navio
+    if board[row][col] == 'S':
+        board[row][col] = 'X'  # acerto
+        # identificar qual navio
+        for name, info in ships.items():
+            if (row, col) in info['coords']:
+                info['hits'].add((row, col))
+                if info['hits'] == info['coords']:
+                    return 'sunk', name
+                else:
+                    return 'hit', name
+    else:
+        board[row][col] = 'O'  # água
+        return 'miss'
+
+
+def all_sunk(ships):
+    return all(info['hits'] == info['coords'] for info in ships.values())
+
+
+def computer_choose_shot(known_shots):
+    # escolha aleatória dentre posições ainda não tentadas
+    while True:
+        r = random.randint(0, BOARD_SIZE-1)
+        c = random.randint(0, BOARD_SIZE-1)
+        if (r, c) not in known_shots:
+            return r, c
+
+
+def main():
+    print('\n=== Batalha Naval (Console) ===\n')
+    print('Instruções rápidas:')
+    print('- Use coordenadas como A1, B5, H8')
+    print('- Tamanhos dos navios: Porta-aviões(4), Encouraçado(3), Submarino(3), Destroyer(2)')
+    print('- Você pode posicionar seus navios manualmente ou automaticamente (aleatório).')
+
+    # Criar tabuleiros
+    player_board = create_board()
+    computer_board = create_board()
+
+    # Escolha do jogador para posicionamento
+    choice = input('\nDeseja posicionar seus navios manualmente? (S/N): ').strip().upper()
+    if choice == 'S':
+        player_ships = manual_place_player_ships(player_board)
+    else:
+        player_ships = random_place_all_ships(player_board)
+        print('\nSeus navios foram posicionados aleatoriamente:')
+        print_board(player_board, show_ships=True)
+
+    # Posicionar navios do computador
+    computer_ships = random_place_all_ships(computer_board)
+
+    player_known_shots = set()
+    computer_known_shots = set()
+
+    turn = 'player'
+    while True:
+        print('\nSeu tabuleiro:')
+        print_board(player_board, show_ships=True)
+        print('\nTabuleiro do inimigo (o que você vê):')
+        print_board(computer_board, show_ships=False)
+
+        if turn == 'player':
+            move = input('\nSua vez — digite a coordenada para atacar (ex A1): ').strip().upper()
+            idx = coord_to_index(move)
+            if not idx:
+                print('Coordenada inválida. Tente novamente.')
+                continue
+            r, c = idx
+            if (r, c) in player_known_shots:
+                print('Você já atirou nessa posição. Escolha outra.')
+                continue
+            result = take_shot(computer_board, computer_ships, r, c)
+            player_known_shots.add((r, c))
+            if result == 'repeat':
+                print('Posição já tentada. Sem mudança de turno.')
+                continue
+            if isinstance(result, tuple):
+                status, ship_name = result
+                if status == 'hit':
+                    print(f'ACERTOU! Você atingiu o {ship_name}.')
+                elif status == 'sunk':
+                    print(f'ABATEU! Você afundou o {ship_name}!')
+            else:
+                if result == 'miss':
+                    print('ÁGUA!')
+            if all_sunk(computer_ships):
+                print('\nParabéns! Você afundou todos os navios inimigos. Vitória!')
+                break
+            turn = 'computer'
+
+        else:  # vez do computador
+            r, c = computer_choose_shot(computer_known_shots)
+            computer_known_shots.add((r, c))
+            result = take_shot(player_board, player_ships, r, c)
+            coord_label = f"{ROWS[r]}{c+1}"
+            if result == 'repeat':
+                continue
+            if isinstance(result, tuple):
+                status, ship_name = result
+                if status == 'hit':
+                    print(f'Computador atirou em {coord_label} — ACERTOU seu {ship_name}!')
+                elif status == 'sunk':
+                    print(f'Computador atirou em {coord_label} — ABATEU seu {ship_name}!')
+            else:
+                if result == 'miss':
+                    print(f'Computador atirou em {coord_label} — ÁGUA!')
+            if all_sunk(player_ships):
+                print('\nQue pena — o computador afundou todos os seus navios. Você perdeu.')
+                break
+            turn = 'player'
+
+    print('\n=== Fim de jogo ===')
+
+
+if __name__ == '__main__':
+    main()
